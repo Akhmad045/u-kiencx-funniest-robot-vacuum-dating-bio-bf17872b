@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
-"""Funniest Robot Vacuum Dating Bio — the dating-app bio a robot vacuum cleaner would write about itself.
+"""Funniest Robot Vacuum Dating Bio.
 
-The program writes exactly one line to /output/entry.txt.
+The dating-app bio a robot vacuum cleaner would write about itself: loyal,
+low to the ground, always coming home to its dock — and it ate one sock and
+would do it again. Running this program writes that single bio line to
+/output/entry.txt.
 """
 import argparse
 import hashlib
@@ -9,88 +12,94 @@ import sys
 import tempfile
 from pathlib import Path
 
-BIO = (
-    "Low-maintenance, great at picking up after you, and I always return to my "
-    "dock. Only flaw: I ate one sock and I would do it again."
-)
-OUT = Path("/output/entry.txt")
-MAX_CHARS = 160
+# The bio, exactly as submitted: one line, 130 characters.
+BIO = "Low-maintenance, great at picking up after you, and I always return to my dock. Only flaw: I ate one sock and I would do it again."
+
+# Where the graded entry goes, and the competition's character limit.
+OUTPUT = Path("/output/entry.txt")
+LIMIT = 160
 
 
-def entry_line() -> str:
-    """Return the entry, exactly as it goes into the entry file."""
+def bio() -> str:
+    """Return the bio line, exactly as it is written to the file."""
     return BIO
 
 
-def gate(text: str) -> list:
-    """Check the entry gate: 1-160 chars, one line, no padding."""
-    problems = []
+def problems(text: str) -> list:
+    """List every way `text` breaks the entry rules; empty means valid."""
+    found = []
     if not text.strip():
-        problems.append("entry is blank")
-    if not 1 <= len(text) <= MAX_CHARS:
-        problems.append("length %d outside 1..%d" % (len(text), MAX_CHARS))
+        found.append("entry is blank")
+    if not 1 <= len(text) <= LIMIT:
+        found.append("length %d outside 1..%d" % (len(text), LIMIT))
     if text != text.strip():
-        problems.append("leading or trailing whitespace")
+        found.append("leading or trailing whitespace")
     if "\n" in text or "\r" in text or "\t" in text:
-        problems.append("must be a single line with no control characters")
+        found.append("must be a single line with no control characters")
     if any(ord(ch) < 32 or ord(ch) == 127 for ch in text):
-        problems.append("control characters are not allowed")
+        found.append("control characters are not allowed")
     if any(ord(ch) in (0x200B, 0x200C, 0x200D, 0xFEFF) for ch in text):
-        problems.append("invisible Unicode format characters are not allowed")
-    return problems
+        found.append("invisible Unicode format characters are not allowed")
+    return found
 
 
-def publish(text: str, where: Path = OUT) -> Path:
-    """Write the entry to the entry file, creating its folder if needed."""
+def write_entry(text: str, where: Path = OUTPUT) -> Path:
+    """Write `text` to the entry file, making its folder when needed."""
     where.parent.mkdir(parents=True, exist_ok=True)
     where.write_text(text, encoding="utf-8")
     return where
 
 
-def describe(text: str) -> str:
-    """One-line summary of the entry: chars, bytes, sha256, gate."""
+def summary(text: str) -> str:
+    """Describe the entry: its size, its sha256, and whether it passes."""
     raw = text.encode("utf-8")
     digest = hashlib.sha256(raw).hexdigest()
-    problems = gate(text)
-    verdict = "OK" if not problems else "FAIL: " + "; ".join(problems)
+    bad = problems(text)
+    verdict = "OK" if not bad else "FAIL: " + "; ".join(bad)
     return "chars=%d bytes=%d sha256=%s gate=%s" % (
         len(text), len(raw), digest, verdict)
 
 
 def self_test() -> int:
-    """Run the gate against the entry and boundary probes. Exit 0 on pass."""
+    """Check the bio and the gate's edges; exit 0 only when all pass."""
     failures = []
-    if gate(entry_line()):
-        failures.append("entry fails its own gate: %s" % gate(entry_line()))
-    # Round-trip: what publish() writes must read back byte-identical.
+    if problems(bio()):
+        failures.append("bio fails its own gate: %s" % problems(bio()))
+    # The file must read back byte for byte as the bio was written.
     with tempfile.TemporaryDirectory() as tmp:
-        probe_path = Path(tmp) / "entry.txt"
-        publish(entry_line(), probe_path)
-        if probe_path.read_bytes() != entry_line().encode("utf-8"):
+        probe = Path(tmp) / "entry.txt"
+        write_entry(bio(), probe)
+        if probe.read_bytes() != bio().encode("utf-8"):
             failures.append("round-trip mismatch: written bytes differ")
-    probes = [
-        ("", False), ("   ", False), ("x" * 161, False),
-        ("two\nlines", False), (" padded ", False),
-        ("tab\there", False), ("bell\x07", False),
-        ("zero\u200bwidth", False), ("\uFEFFbom", False),
-        ("x", True), ("y" * 160, True),
+    cases = [
+        ("", False),
+        ("   ", False),
+        ("x" * 161, False),
+        ("two\nlines", False),
+        (" padded ", False),
+        ("tab\there", False),
+        ("bell\x07", False),
+        ("zero\u200bwidth", False),
+        ("\uFEFFbom", False),
+        ("x", True),
+        ("y" * 160, True),
     ]
-    for probe, should_pass in probes:
-        passed = not gate(probe)
+    for probe_text, should_pass in cases:
+        passed = not problems(probe_text)
         if passed != should_pass:
             failures.append("probe %r: expected %s, got %s" % (
-                probe[:20], "pass" if should_pass else "fail",
+                probe_text[:20], "pass" if should_pass else "fail",
                 "pass" if passed else "fail"))
     if failures:
         for failure in failures:
             print("FAIL:", failure, file=sys.stderr)
         return 1
-    print("self-test OK:", describe(entry_line()))
+    print("self-test OK:", summary(bio()))
     return 0
 
 
 def main(argv=None) -> int:
-    """Entry point: publish the entry, or run --self-test / --info."""
+    """Write the bio, or run --self-test / --info instead."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--self-test", action="store_true",
                         help="gate checks + boundary probes + write round-trip")
@@ -100,15 +109,15 @@ def main(argv=None) -> int:
     if args.self_test:
         return self_test()
     if args.info:
-        print(describe(entry_line()))
+        print(summary(bio()))
         return 0
-    problems = gate(entry_line())
-    if problems:
-        print("refusing to write invalid entry:", "; ".join(problems),
+    bad = problems(bio())
+    if bad:
+        print("refusing to write invalid entry:", "; ".join(bad),
               file=sys.stderr)
         return 1
-    publish(entry_line())
-    print("wrote", OUT, describe(entry_line()))
+    write_entry(bio())
+    print("wrote", OUTPUT, summary(bio()))
     return 0
 
 
